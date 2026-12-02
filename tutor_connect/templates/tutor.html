@@ -1,0 +1,34 @@
+{% extends "base.html" %}{% block content %}
+<div class="card"><h2>My profile</h2>
+<input id="subjects" placeholder="Subjects (comma separated)"><br>
+<textarea id="bio" placeholder="Bio" rows="2" style="width:100%"></textarea><br>
+<input id="rate" type="number" placeholder="Hourly rate"> <input id="exp" type="number" placeholder="Years experience">
+<br><button onclick="saveProfile()">Save profile</button></div>
+<div class="card"><h2>Availability</h2>
+<input id="d" type="date"> <input id="st" type="time"> <input id="et" type="time">
+<select id="md"><option value="both">Online &amp; Offline</option><option value="online">Online</option><option value="offline">Offline</option></select> <input id="loc" placeholder="Venue (offline)">
+<button onclick="addSlot()">Add slot</button><div id="slots"></div></div>
+<div class="card"><h2>Booking requests</h2><div id="reqs"></div></div>
+<div class="card"><h2>Accepted sessions</h2><div id="acc"></div></div>
+{% endblock %}
+{% block script %}<script>
+async function loadProfile(){ const p = await api('/api/profile'); if(!p) return;
+  subjects.value=p.subjects||''; bio.value=p.bio||''; rate.value=p.hourly_rate; exp.value=p.experience_years; }
+async function saveProfile(){ await api('/api/profile','PUT',{subjects:subjects.value,bio:bio.value,hourly_rate:rate.value,experience_years:exp.value}); }
+async function addSlot(){ if(await api('/api/availability','POST',{date:d.value,start_time:st.value,end_time:et.value,mode:md.value,location:loc.value})) loadSlots(); }
+async function loadSlots(){ const s = await api('/api/availability/mine'); if(!s) return;
+  slots.innerHTML = s.map(x=>`<div>${x.slot_date} ${x.start_time}-${x.end_time} <span class="tag">${x.mode}</span> ${x.is_booked?'<span class="tag">booked</span>':
+   `<button class="red" onclick="delSlot(${x.id})">Delete</button>`}</div>`).join('')||'No slots'; }
+async function delSlot(id){ if(await api('/api/availability/'+id,'DELETE')) loadSlots(); }
+async function loadReqs(){
+  const p = await api('/api/bookings/requests?status=pending'), a = await api('/api/bookings/requests?status=accepted');
+  const row = b=>`${esc(b.student_name)} — ${esc(b.subject)} — ${b.slot_date} ${b.start_time}-${b.end_time} — ${b.mode}${b.mode==='offline'?' @ '+esc(b.location):''}${b.meeting_link?' — '+esc(b.meeting_link):''}`;
+  reqs.innerHTML = (p||[]).map(b=>`<div>${row(b)} <button class="green" onclick="accept(${b.id},'${b.mode}')">Accept</button>
+   <button class="red" onclick="act(${b.id},'reject')">Reject</button></div>`).join('')||'None';
+  acc.innerHTML = (a||[]).map(b=>`<div>${row(b)} <button onclick="act(${b.id},'complete')">Mark complete</button></div>`).join('')||'None';
+}
+async function accept(id,mode){ let body={}; if(mode==='online'){const l=prompt('Enter meeting link (Zoom/Meet):'); if(!l) return; body={meeting_link:l};}
+  if(await api(`/api/bookings/${id}/accept`,'POST',body)){loadReqs();loadSlots();} }
+async function act(id,a){ if(await api(`/api/bookings/${id}/${a}`,'POST',{})){loadReqs();loadSlots();} }
+loadProfile(); loadSlots(); loadReqs();
+</script>{% endblock %}

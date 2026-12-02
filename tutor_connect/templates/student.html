@@ -1,0 +1,47 @@
+{% extends "base.html" %}{% block content %}
+<div class="card"><h2>Find a tutor</h2>
+<input id="q" placeholder="Search subject">
+<select id="m"><option value="">Online &amp; Offline</option><option value="online">Online</option><option value="offline">Offline</option></select>
+<button onclick="loadTutors()">Search</button><div id="tutors"></div></div>
+<div class="card"><h2>My bookings</h2>
+<select id="f" onchange="loadHistory()"><option value="">All</option><option>pending</option>
+<option>accepted</option><option>rejected</option><option>cancelled</option><option>completed</option></select>
+<table><thead><tr><th>Tutor</th><th>Subject</th><th>Date</th><th>Time</th><th>Mode</th><th>Status</th><th></th></tr></thead>
+<tbody id="hist"></tbody></table></div>
+{% endblock %}
+{% block script %}<script>
+async function loadTutors(){
+  const t = await api('/api/tutors?subject='+encodeURIComponent(q.value)+'&mode='+m.value); if(!t) return;
+  tutors.innerHTML = t.map(x=>`<div class="card"><b>${esc(x.name)}</b> — ${esc(x.subjects)}
+   <br>${esc(x.bio)}<br>Rate: ${x.hourly_rate}/hr · ${x.experience_years} yrs
+   <br><button onclick="showSlots(${x.id})">View slots</button><div id="s${x.id}"></div></div>`).join('')||'No tutors found';
+}
+async function showSlots(id){
+  const s = await api(`/api/tutors/${id}/availability?mode=${m.value}`); if(!s) return;
+  document.getElementById('s'+id).innerHTML = s.length? s.map(x=>{
+    const opts = (x.mode==='both'?['online','offline']:[x.mode]).map(o=>`<option>${o}</option>`).join('');
+    return `<div>${x.slot_date} ${x.start_time}-${x.end_time} ${x.location?'('+esc(x.location)+')':''}
+     <select id="mo${x.id}">${opts}</select> <input id="sub${x.id}" placeholder="Subject">
+     <input id="ad${x.id}" placeholder="Your address (offline, optional)"> <button onclick="book(${x.id})">Book</button></div>`;
+  }).join('') : 'No open slots';
+}
+async function book(slot){
+  const g = k=>document.getElementById(k+slot).value;
+  const r = await api('/api/bookings','POST',{slot_id:slot,subject:g('sub'),mode:g('mo'),location:g('ad')});
+  if(r) loadHistory();
+}
+function details(b){
+  if(b.mode==='offline') return 'Offline'+(b.location?' @ '+esc(b.location):'');
+  if(b.meeting_link && /^https?:\/\//.test(b.meeting_link)) return `Online · <a href="${esc(b.meeting_link)}" target="_blank" rel="noopener">Join</a>`;
+  return 'Online'+(b.status==='pending'?' · link after acceptance':'');
+}
+async function loadHistory(){
+  const h = await api('/api/bookings/history?status='+f.value); if(!h) return;
+  hist.innerHTML = h.map(b=>`<tr><td>${esc(b.other_party)}</td><td>${esc(b.subject)}</td><td>${b.slot_date}</td>
+   <td>${b.start_time}-${b.end_time}</td><td>${details(b)}</td><td><span class="tag">${b.status}</span></td><td>
+   ${['pending','accepted'].includes(b.status)?`<button class="red" onclick="act(${b.id},'cancel')">Cancel</button>`:''}
+   <button onclick="act(${b.id},'repeat')">Repeat</button></td></tr>`).join('');
+}
+async function act(id,a){ if(await api(`/api/bookings/${id}/${a}`,'POST',{})) loadHistory(); }
+loadTutors(); loadHistory();
+</script>{% endblock %}
